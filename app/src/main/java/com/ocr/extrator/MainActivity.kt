@@ -113,12 +113,16 @@ class MainActivity : AppCompatActivity() {
         fun btn(t: String, f: () -> Unit) = Button(this).apply {
             text = t
             isAllCaps = false
+            textSize = 14f
+            gravity = Gravity.CENTER
+            minLines = 2 // os três botões: mesma largura, mesma altura e o nome em duas linhas
+            maxLines = 2
             setOnClickListener { f() }
             row.addView(this, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        pickBtn = btn("Escolher imagem") { picker.launch("image/*") }
-        clearBtn = btn("Limpar zona") { sv.clearSelection() }
-        extractBtn = btn("Extrair texto") { extract() }
+        pickBtn = btn("Escolher\nimagem") { picker.launch("image/*") }
+        clearBtn = btn("Limpar\nzona") { sv.clearSelection() }
+        extractBtn = btn("Extrair\ntexto") { extract() }
         root.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(root)
         updateButtons()

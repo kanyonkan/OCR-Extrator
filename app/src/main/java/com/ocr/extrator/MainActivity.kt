@@ -156,14 +156,30 @@ class MainActivity : AppCompatActivity() {
             minimumHeight = 0
             setPadding(0, 0, 0, 0)
             setOnClickListener { f() }
-            row2.addView(this, LinearLayout.LayoutParams(dp(44), dp(44)).apply { setMargins(dp(6), 0, dp(6), 0) })
+            row2.addView(this, LinearLayout.LayoutParams(dp(42), dp(42)).apply { setMargins(dp(3), 0, dp(3), 0) })
         }
-        small("\u2190") { sv.panBy(-sv.width * 0.25f, 0f) } // a imagem vai para a esquerda
+        small("\u2190") { sv.panBy(-sv.width * 0.05f, 0f) } // a imagem vai para a esquerda
+        small("\u2191") { sv.panBy(0f, -sv.height * 0.05f) }
         small("\u2212") { sv.zoomBy(1f / 1.25f) }
-        small("\u2191") { sv.panBy(0f, -sv.height * 0.25f) }
-        small("\u2193") { sv.panBy(0f, sv.height * 0.25f) }
+        // Centralizar: círculo com um ponto no meio
+        val d = dp(24)
+        val ic = Bitmap.createBitmap(d, d, Bitmap.Config.ARGB_8888)
+        Canvas(ic).apply {
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = dp(2).toFloat()
+            p.color = Color.BLACK
+            drawCircle(d / 2f, d / 2f, d / 2f - dp(2), p)
+            p.style = Paint.Style.FILL
+            drawCircle(d / 2f, d / 2f, dp(3).toFloat(), p)
+        }
+        small("") { sv.recenter() }.apply {
+            contentDescription = "Centralizar"
+            setCompoundDrawablesWithIntrinsicBounds(null, android.graphics.drawable.BitmapDrawable(resources, ic), null, null)
+        }
         small("+") { sv.zoomBy(1.25f) }
-        small("\u2192") { sv.panBy(sv.width * 0.25f, 0f) }  // a imagem vai para a direita
+        small("\u2193") { sv.panBy(0f, sv.height * 0.05f) }
+        small("\u2192") { sv.panBy(sv.width * 0.05f, 0f) }  // a imagem vai para a direita
         bottomBar.addView(row2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(bottomBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         setContentView(root)
@@ -425,6 +441,9 @@ class MainActivity : AppCompatActivity() {
             clampPan()
             invalidate()
         }
+
+        /** Volta a imagem à posição e ao tamanho de quando foi aberta. */
+        fun recenter() = fitToView()
 
         /** Desloca a imagem (dx > 0: para a direita; dy > 0: para baixo). */
         fun panBy(dx: Float, dy: Float) {

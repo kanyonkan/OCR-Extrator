@@ -145,7 +145,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(0, dp(2), 0, dp(4))
         }
-        fun small(t: String, f: () -> Unit) = Button(this).apply {
+        fun small(t: String, kind: Int = 0, f: () -> Unit) = SymbolButton(this, kind).apply {
             text = t
             isAllCaps = false
             textSize = 20f
@@ -160,24 +160,9 @@ class MainActivity : AppCompatActivity() {
         }
         small("\u2190") { sv.panBy(-sv.width * 0.05f, 0f) } // a imagem vai para a esquerda
         small("\u2191") { sv.panBy(0f, -sv.height * 0.05f) }
-        small("\u2212") { sv.zoomBy(1f / 1.25f) }
-        // Centralizar: círculo com um ponto no meio
-        val d = dp(24)
-        val ic = Bitmap.createBitmap(d, d, Bitmap.Config.ARGB_8888)
-        Canvas(ic).apply {
-            val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = dp(2).toFloat()
-            p.color = Color.BLACK
-            drawCircle(d / 2f, d / 2f, d / 2f - dp(2), p)
-            p.style = Paint.Style.FILL
-            drawCircle(d / 2f, d / 2f, dp(3).toFloat(), p)
-        }
-        small("") { sv.recenter() }.apply {
-            contentDescription = "Centralizar"
-            setCompoundDrawablesWithIntrinsicBounds(null, android.graphics.drawable.BitmapDrawable(resources, ic), null, null)
-        }
-        small("+") { sv.zoomBy(1.25f) }
+        small("", SymbolButton.MINUS) { sv.zoomBy(1f / 1.25f) }
+        small("", SymbolButton.CENTER) { sv.recenter() }.contentDescription = "Centralizar"
+        small("", SymbolButton.PLUS) { sv.zoomBy(1.25f) }
         small("\u2193") { sv.panBy(0f, sv.height * 0.05f) }
         small("\u2192") { sv.panBy(sv.width * 0.05f, 0f) }  // a imagem vai para a direita
         bottomBar.addView(row2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -364,6 +349,35 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Fechar") { _, _ -> if (external) finishAndRemoveTask() } // pelo atalho: só fecha a janela
             .show()
+    }
+
+    /** Botão quadrado cujo símbolo (−, +, ⊙) é desenhado exatamente no centro, sem depender da fonte. */
+    private class SymbolButton(ctx: Context, private val kind: Int) : Button(ctx) {
+        companion object { const val MINUS = 1; const val PLUS = 2; const val CENTER = 3 }
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; strokeCap = Paint.Cap.SQUARE }
+
+        override fun onDraw(c: Canvas) {
+            super.onDraw(c)
+            if (kind == 0) return
+            val d = resources.displayMetrics.density
+            val cx = width / 2f
+            val cy = height / 2f
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 2.5f * d
+            when (kind) {
+                MINUS -> c.drawLine(cx - 8 * d, cy, cx + 8 * d, cy, p)
+                PLUS -> {
+                    c.drawLine(cx - 8 * d, cy, cx + 8 * d, cy, p)
+                    c.drawLine(cx, cy - 8 * d, cx, cy + 8 * d, p)
+                }
+                CENTER -> {
+                    p.strokeWidth = 2f * d
+                    c.drawCircle(cx, cy, 9 * d, p)
+                    p.style = Paint.Style.FILL
+                    c.drawCircle(cx, cy, 3 * d, p)
+                }
+            }
+        }
     }
 
     /** Imagem com zoom e deslocamento; a zona se marca arrastando o dedo e fica guardada em frações da imagem. */

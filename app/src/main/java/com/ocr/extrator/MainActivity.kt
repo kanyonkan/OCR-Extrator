@@ -394,6 +394,9 @@ class MainActivity : AppCompatActivity() {
         private var downX = 0f
         private var downY = 0f
         private var dragging = false
+        private var moving = false // arrasto que começou dentro da zona: desloca a zona inteira
+        private var lastX = 0f
+        private var lastY = 0f
         private var ax = 0f
         private var ay = 0f
         private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
@@ -509,10 +512,26 @@ class MainActivity : AppCompatActivity() {
                     if (bmp != null) {
                         if (!dragging && Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > slop) {
                             dragging = true
+                            val f0 = selF
+                            moving = f0 != null &&
+                                fx(downX) in f0.left..f0.right && fy(downY) in f0.top..f0.bottom &&
+                                downX >= dst.left && downX <= dst.right && downY >= dst.top && downY <= dst.bottom
+                            lastX = downX
+                            lastY = downY
                             ax = fx(downX)
                             ay = fy(downY)
                         }
-                        if (dragging) {
+                        if (dragging && moving) {
+                            val f = selF
+                            if (f != null && dst.width() > 0f && dst.height() > 0f) {
+                                val dx = ((e.x - lastX) / dst.width()).coerceIn(-f.left, 1f - f.right)
+                                val dy = ((e.y - lastY) / dst.height()).coerceIn(-f.top, 1f - f.bottom)
+                                f.offset(dx, dy)
+                            }
+                            lastX = e.x
+                            lastY = e.y
+                            invalidate()
+                        } else if (dragging) {
                             val x = fx(e.x)
                             val y = fy(e.y)
                             selF = RectF(minOf(ax, x), minOf(ay, y), maxOf(ax, x), maxOf(ay, y))
@@ -523,14 +542,15 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_UP -> {
                     if (dragging) {
                         val f = selF
-                        if (f != null && (f.width() * dst.width() < 24f || f.height() * dst.height() < 24f)) selF = null
+                        if (!moving && f != null && (f.width() * dst.width() < 24f || f.height() * dst.height() < 24f)) selF = null
                         invalidate()
                     } else {
                         onTap?.invoke() // toque simples: oculta ou mostra os botões
                     }
                     dragging = false
+                    moving = false
                 }
-                MotionEvent.ACTION_CANCEL -> dragging = false
+                MotionEvent.ACTION_CANCEL -> { dragging = false; moving = false }
             }
             return true
         }

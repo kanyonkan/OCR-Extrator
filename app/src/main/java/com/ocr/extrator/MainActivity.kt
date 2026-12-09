@@ -18,7 +18,9 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
@@ -61,6 +63,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var extractBtn: Button
     private lateinit var clearBtn: Button
     private lateinit var pickBtn: Button
+    private lateinit var topBar: LinearLayout
+    private lateinit var bottomBar: LinearLayout
+    private var uiVisible = true
+    private var external = false // aberto por outro programa (Gerenciador de arquivos, Galeria…): fecha após copiar
     private var bmp: Bitmap? = null
     private var loadToken = 0
 
@@ -74,9 +80,15 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("ocr", Context.MODE_PRIVATE)
 
-        val root = LinearLayout(this).apply {
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        sv = SelectView(this)
+        sv.onTap = { setUiVisible(!uiVisible) }
+        root.addView(sv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // barra de cima: instruções e idioma (some com um toque na tela)
+        topBar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(0xCC000000.toInt())
         }
         hint = TextView(this).apply {
             text = "Abra uma imagem com \"Abrir com\" no gerenciador de arquivos, ou toque em \"Escolher imagem\"."
@@ -85,7 +97,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(12), dp(12), dp(8))
         }
-        root.addView(hint)
+        topBar.addView(hint)
 
         val langRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -104,11 +116,14 @@ class MainActivity : AppCompatActivity() {
         spinner.setSelection(langs.indexOfFirst { it.first == prefs.getString("lang", "latin") }.coerceAtLeast(0))
         spinner.setBackgroundColor(Color.parseColor("#DDDDDD"))
         langRow.addView(spinner, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(langRow)
+        topBar.addView(langRow)
+        root.addView(topBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
-        sv = SelectView(this)
-        root.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
+        // barra de baixo: três botões e, abaixo, seis botões pequenos e quadrados (também somem com um toque)
+        bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xCC000000.toInt())
+        }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun btn(t: String, f: () -> Unit) = Button(this).apply {
             text = t
@@ -123,7 +138,34 @@ class MainActivity : AppCompatActivity() {
         pickBtn = btn("Escolher\nimagem") { picker.launch("image/*") }
         clearBtn = btn("Limpar\nzona") { sv.clearSelection() }
         extractBtn = btn("Extrair\ntexto") { extract() }
-        root.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        bottomBar.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val row2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(2), 0, dp(4))
+        }
+        fun small(t: String, f: () -> Unit) = Button(this).apply {
+            text = t
+            isAllCaps = false
+            textSize = 20f
+            gravity = Gravity.CENTER
+            minWidth = 0
+            minHeight = 0
+            minimumWidth = 0
+            minimumHeight = 0
+            setPadding(0, 0, 0, 0)
+            setOnClickListener { f() }
+            row2.addView(this, LinearLayout.LayoutParams(dp(44), dp(44)).apply { setMargins(dp(6), 0, dp(6), 0) })
+        }
+        small("\u2190") { sv.panBy(-sv.width * 0.25f, 0f) } // a imagem vai para a esquerda
+        small("\u2212") { sv.zoomBy(1f / 1.25f) }
+        small("\u2191") { sv.panBy(0f, -sv.height * 0.25f) }
+        small("\u2193") { sv.panBy(0f, sv.height * 0.25f) }
+        small("+") { sv.zoomBy(1.25f) }
+        small("\u2192") { sv.panBy(sv.width * 0.25f, 0f) }  // a imagem vai para a direita
+        bottomBar.addView(row2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(bottomBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         setContentView(root)
         updateButtons()
 
@@ -144,7 +186,19 @@ class MainActivity : AppCompatActivity() {
             Intent.ACTION_VIEW -> intent.data
             else -> null
         }
-        if (uri != null) load(uri)
+        if (uri != null) {
+            external = true
+            load(uri)
+        } else if (intent.action == Intent.ACTION_MAIN) {
+            external = false
+        }
+    }
+
+    private fun setUiVisible(v: Boolean) {
+        uiVisible = v
+        val vis = if (v) View.VISIBLE else View.GONE
+        topBar.visibility = vis
+        bottomBar.visibility = vis
     }
 
     private fun updateButtons() {
@@ -166,8 +220,9 @@ class MainActivity : AppCompatActivity() {
                     return@runOnUiThread
                 }
                 bmp = b
-                sv.setBitmap(b)
-                hint.text = "Arraste o dedo sobre a imagem para marcar a zona do texto. Sem zona marcada, a imagem inteira é lida."
+                hint.text = "Arraste o dedo sobre a imagem para marcar a zona do texto. Sem zona marcada, a imagem inteira é lida. Toque na tela para ocultar os botões."
+                // espera as barras terem a altura final para ajustar a imagem entre elas
+                sv.post { sv.setBitmap(b, if (uiVisible) topBar.height else 0, if (uiVisible) bottomBar.height else 0) }
                 updateButtons()
             }
         }.start()
@@ -289,19 +344,31 @@ class MainActivity : AppCompatActivity() {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("OCR", input.text.toString()))
                 Toast.makeText(this, "Texto copiado. Cole em outro aplicativo.", Toast.LENGTH_LONG).show()
-                finishAndRemoveTask()
+                if (external) finishAndRemoveTask() // aberto pelo atalho: continua aberto para outra extração
             }
-            .setNegativeButton("Fechar") { _, _ -> finishAndRemoveTask() }
+            .setNegativeButton("Fechar") { _, _ -> if (external) finishAndRemoveTask() } // pelo atalho: só fecha a janela
             .show()
     }
 
-    /** Imagem ajustada à tela, com um retângulo que se marca arrastando o dedo. */
+    /** Imagem com zoom e deslocamento; a zona se marca arrastando o dedo e fica guardada em frações da imagem. */
     private class SelectView(ctx: Context) : View(ctx) {
         private var bmp: Bitmap? = null
         private val dst = RectF()
-        private var sel: RectF? = null
-        private var sx = 0f
-        private var sy = 0f
+        private var selF: RectF? = null
+        private var scale = 1f
+        private var fit = 1f
+        private var tx = 0f
+        private var ty = 0f
+        private var insetTop = 0
+        private var insetBottom = 0
+        private var downX = 0f
+        private var downY = 0f
+        private var dragging = false
+        private var ax = 0f
+        private var ay = 0f
+        private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
+        private val margin = 48f * ctx.resources.displayMetrics.density
+        var onTap: (() -> Unit)? = null
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val dim = Paint().apply { color = 0xAA000000.toInt() }
         private val stroke = Paint().apply {
@@ -310,36 +377,82 @@ class MainActivity : AppCompatActivity() {
             color = Color.parseColor("#FFC107")
         }
 
-        fun setBitmap(b: Bitmap) {
+        fun setBitmap(b: Bitmap, top: Int, bottom: Int) {
             bmp = b
-            sel = null
-            layoutDst()
-            invalidate()
+            selF = null
+            insetTop = top
+            insetBottom = bottom
+            fitToView()
         }
 
         fun clearSelection() {
-            sel = null
+            selF = null
             invalidate()
         }
 
-        private fun layoutDst() {
+        private fun fitToView() {
             val b = bmp ?: return
             if (width == 0 || height == 0) return
-            val s = minOf(width.toFloat() / b.width, height.toFloat() / b.height)
-            val dw = b.width * s
-            val dh = b.height * s
-            dst.set((width - dw) / 2f, (height - dh) / 2f, (width + dw) / 2f, (height + dh) / 2f)
+            var availH = height - insetTop - insetBottom
+            var top = insetTop
+            if (availH < height / 3) { availH = height; top = 0 }
+            val s = minOf(width.toFloat() / b.width, availH.toFloat() / b.height)
+            fit = s
+            scale = s
+            tx = (width - b.width * s) / 2f
+            ty = top + (availH - b.height * s) / 2f
+            invalidate()
+        }
+
+        private fun clampPan() {
+            val b = bmp ?: return
+            val iw = b.width * scale
+            val ih = b.height * scale
+            tx = tx.coerceIn(margin - iw, width - margin)
+            ty = ty.coerceIn(margin - ih, height - margin)
+        }
+
+        /** Zoom em torno do centro da tela (f > 1 aproxima, f < 1 afasta). */
+        fun zoomBy(f: Float) {
+            if (bmp == null) return
+            val ns = (scale * f).coerceIn(fit * 0.2f, fit * 12f)
+            val k = ns / scale
+            val cx = width / 2f
+            val cy = height / 2f
+            tx = cx - (cx - tx) * k
+            ty = cy - (cy - ty) * k
+            scale = ns
+            clampPan()
+            invalidate()
+        }
+
+        /** Desloca a imagem (dx > 0: para a direita; dy > 0: para baixo). */
+        fun panBy(dx: Float, dy: Float) {
+            if (bmp == null) return
+            tx += dx
+            ty += dy
+            clampPan()
+            invalidate()
         }
 
         override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-            layoutDst()
-            sel = null
+            fitToView()
+        }
+
+        private fun updateDst() {
+            val b = bmp ?: return
+            dst.set(tx, ty, tx + b.width * scale, ty + b.height * scale)
         }
 
         override fun onDraw(c: Canvas) {
             val b = bmp ?: return
+            updateDst()
             c.drawBitmap(b, null, dst, paint)
-            val s = sel ?: return
+            val f = selF ?: return
+            val s = RectF(
+                dst.left + f.left * dst.width(), dst.top + f.top * dst.height(),
+                dst.left + f.right * dst.width(), dst.top + f.bottom * dst.height()
+            )
             c.drawRect(dst.left, dst.top, dst.right, s.top, dim)
             c.drawRect(dst.left, s.bottom, dst.right, dst.bottom, dim)
             c.drawRect(dst.left, s.top, s.left, s.bottom, dim)
@@ -347,35 +460,49 @@ class MainActivity : AppCompatActivity() {
             c.drawRect(s, stroke)
         }
 
+        private fun fx(x: Float) = if (dst.width() > 0f) ((x - dst.left) / dst.width()).coerceIn(0f, 1f) else 0f
+        private fun fy(y: Float) = if (dst.height() > 0f) ((y - dst.top) / dst.height()).coerceIn(0f, 1f) else 0f
+
         override fun onTouchEvent(e: MotionEvent): Boolean {
-            if (bmp == null) return true
-            val x = e.x.coerceIn(dst.left, dst.right)
-            val y = e.y.coerceIn(dst.top, dst.bottom)
+            updateDst()
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    sx = x
-                    sy = y
-                    sel = RectF(x, y, x, y)
+                    downX = e.x
+                    downY = e.y
+                    dragging = false
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
-                MotionEvent.ACTION_MOVE -> sel = RectF(minOf(sx, x), minOf(sy, y), maxOf(sx, x), maxOf(sy, y))
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val s = sel
-                    if (s != null && (s.width() < 24f || s.height() < 24f)) sel = null
+                MotionEvent.ACTION_MOVE -> {
+                    if (bmp != null) {
+                        if (!dragging && Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > slop) {
+                            dragging = true
+                            ax = fx(downX)
+                            ay = fy(downY)
+                        }
+                        if (dragging) {
+                            val x = fx(e.x)
+                            val y = fy(e.y)
+                            selF = RectF(minOf(ax, x), minOf(ay, y), maxOf(ax, x), maxOf(ay, y))
+                            invalidate()
+                        }
+                    }
                 }
+                MotionEvent.ACTION_UP -> {
+                    if (dragging) {
+                        val f = selF
+                        if (f != null && (f.width() * dst.width() < 24f || f.height() * dst.height() < 24f)) selF = null
+                        invalidate()
+                    } else {
+                        onTap?.invoke() // toque simples: oculta ou mostra os botões
+                    }
+                    dragging = false
+                }
+                MotionEvent.ACTION_CANCEL -> dragging = false
             }
-            invalidate()
             return true
         }
 
         /** Zona marcada em frações (0..1) da imagem; null = nenhuma zona marcada. */
-        fun fraction(): RectF? {
-            val s = sel ?: return null
-            if (dst.width() <= 0f || dst.height() <= 0f) return null
-            return RectF(
-                (s.left - dst.left) / dst.width(), (s.top - dst.top) / dst.height(),
-                (s.right - dst.left) / dst.width(), (s.bottom - dst.top) / dst.height()
-            )
-        }
+        fun fraction(): RectF? = selF?.let { RectF(it) }
     }
 }

@@ -18,6 +18,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ScaleGestureDetector
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -394,6 +395,27 @@ class MainActivity : AppCompatActivity() {
         private var downX = 0f
         private var downY = 0f
         private var dragging = false
+        private var pinching = false
+        private var selBackup: RectF? = null
+        private var pfx = 0f
+        private var pfy = 0f
+        private val scaleDet = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(d: ScaleGestureDetector): Boolean {
+                pfx = d.focusX
+                pfy = d.focusY
+                return true
+            }
+
+            override fun onScale(d: ScaleGestureDetector): Boolean {
+                // a pinça também acompanha o movimento dos dedos
+                tx += d.focusX - pfx
+                ty += d.focusY - pfy
+                pfx = d.focusX
+                pfy = d.focusY
+                zoomAt(d.scaleFactor, d.focusX, d.focusY)
+                return true
+            }
+        }).apply { isQuickScaleEnabled = false }
         private var moving = false // arrasto que começou dentro da zona: desloca a zona inteira
         private var lastX = 0f
         private var lastY = 0f
@@ -446,12 +468,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         /** Zoom em torno do centro da tela (f > 1 aproxima, f < 1 afasta). */
-        fun zoomBy(f: Float) {
+        fun zoomBy(f: Float) = zoomAt(f, width / 2f, height / 2f)
+
+        /** Zoom em torno de um ponto da tela (usado pela pinça). */
+        private fun zoomAt(f: Float, cx: Float, cy: Float) {
             if (bmp == null) return
             val ns = (scale * f).coerceIn(fit * 0.2f, fit * 12f)
             val k = ns / scale
-            val cx = width / 2f
-            val cy = height / 2f
             tx = cx - (cx - tx) * k
             ty = cy - (cy - ty) * k
             scale = ns
@@ -501,15 +524,27 @@ class MainActivity : AppCompatActivity() {
 
         override fun onTouchEvent(e: MotionEvent): Boolean {
             updateDst()
+            scaleDet.onTouchEvent(e)
             when (e.actionMasked) {
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    // segundo dedo: é pinça; desfaz a zona que o primeiro dedo começava a marcar
+                    if (dragging && !moving) selF = selBackup?.let { RectF(it) }
+                    pinching = true
+                    dragging = false
+                    moving = false
+                    invalidate()
+                    return true
+                }
                 MotionEvent.ACTION_DOWN -> {
+                    pinching = false
+                    selBackup = selF?.let { RectF(it) }
                     downX = e.x
                     downY = e.y
                     dragging = false
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (bmp != null) {
+                    if (bmp != null && !pinching) {
                         if (!dragging && Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > slop) {
                             dragging = true
                             val f0 = selF
@@ -540,7 +575,9 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (dragging) {
+                    if (pinching) {
+                        pinching = false
+                    } else if (dragging) {
                         val f = selF
                         if (!moving && f != null && (f.width() * dst.width() < 24f || f.height() * dst.height() < 24f)) selF = null
                         invalidate()
